@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stories">
+<meta name="theme-color" content="#111827">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" id="icon" href="">
+<title>Story Player</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#111827;color:#f3f4f6;font-family:-apple-system,system-ui,sans-serif;overscroll-behavior:none}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{background:#374151;border:0;border-radius:14px;min-height:56px;padding:0 14px;font-weight:600}
+button:active{background:#4b5563}
+.primary{background:#2563eb}.danger{background:#dc2626}
+header{display:flex;gap:8px;padding:10px;align-items:center}
+header .title{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:15px;opacity:.85}
+main{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:16px;overflow:auto}
+#clock{font-size:52px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+#total{text-align:center;opacity:.6;margin-top:-10px}
+input[type=range]{width:100%;height:40px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.jump input{flex:2;background:#1f2937;border:2px solid #374151;border-radius:14px;padding:0 14px;min-height:56px;font-size:22px;text-align:center}
+#play{min-height:76px;font-size:28px}
+#side{position:fixed;top:0;bottom:0;right:0;width:min(92vw,420px);background:#1f2937;transform:translateX(105%);transition:transform .25s;z-index:10;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-shadow:-8px 0 30px #0008}
+#side.open{transform:none}
+.tabs{display:flex;gap:6px;padding:10px}.tabs button{flex:1}.tabs button.on{background:#2563eb}
+.sidehead{display:flex;gap:8px;padding:0 10px 10px;align-items:center}.sidehead .lbl{flex:1;opacity:.7;font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sidehead button{min-width:56px}
+#list{flex:1;overflow:auto;padding:0 10px 10px;-webkit-overflow-scrolling:touch}
+.item{position:relative;margin-bottom:8px;border-radius:14px;overflow:hidden;background:#dc2626;touch-action:pan-y}
+.item .del{position:absolute;right:0;top:0;bottom:0;width:90px;background:#dc2626;display:flex;align-items:center;justify-content:center;font-weight:700}
+.item .c{position:relative;background:#111827;padding:12px 14px;border-left:10px solid #888;transition:transform .15s;min-height:64px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item .t{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.item .n{font-size:16px;margin-top:2px}.item .d{font-size:12px;opacity:.6;margin-top:2px}
+.empty{opacity:.5;text-align:center;padding:30px}
+.foot{display:flex;gap:8px;padding:10px}.foot button{flex:1;min-height:48px;font-size:14px}
+#scrim{position:fixed;inset:0;background:#0008;z-index:9;display:none}#scrim.show{display:block}
+.modal{position:fixed;inset:0;background:#000a;z-index:20;display:none;align-items:center;justify-content:center;padding:20px}
+.modal.show{display:flex}
+.box{background:#1f2937;border-radius:20px;padding:20px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px}
+.box h3{margin:0}
+.box input[type=text]{background:#111827;border:2px solid #374151;border-radius:12px;padding:0 12px;min-height:52px;font-size:18px;width:100%}
+.sw{display:flex;gap:10px;flex-wrap:wrap}.sw span{width:44px;height:44px;border-radius:50%;border:4px solid transparent}.sw span.on{border-color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <button id="openBtn">📂 File</button>
+  <div class="title" id="fname">No file loaded</div>
+  <button id="menuBtn">☰</button>
+</header>
+<main>
+  <div id="clock">0:00:00</div>
+  <div id="total">/ 0:00:00</div>
+  <input type="range" id="seek" min="0" max="0" step="1" value="0">
+  <div class="row jump">
+    <input type="text" id="jump" inputmode="numeric" placeholder="HH:MM:SS" autocomplete="off">
+    <button class="primary" id="go">Go</button>
+  </div>
+  <div class="row">
+    <button data-skip="-60">−60s</button><button data-skip="-15">−15s</button>
+    <button data-skip="15">+15s</button><button data-skip="60">+60s</button>
+  </div>
+  <button id="play" class="primary">▶</button>
+  <button id="addBm">🔖 Add bookmark</button>
+</main>
+
+<div id="scrim"></div>
+<aside id="side">
+  <div class="tabs"><button id="tabCur" class="on">Current File</button><button id="tabAll">All Files</button></div>
+  <div class="sidehead"><button id="back" style="display:none">‹</button><div class="lbl" id="lbl"></div><button id="plus" class="primary">+</button><button id="closeSide">✕</button></div>
+  <div id="list"></div>
+  <div class="foot"><button id="exp">⬆ Export</button><button id="imp">⬇ Import</button></div>
+</aside>
+
+<div class="modal" id="mEdit"><div class="box">
+  <h3 id="eTitle">Bookmark</h3>
+  <input type="text" id="eName" placeholder="Name (optional)">
+  <input type="text" id="eTime" inputmode="numeric" placeholder="HH:MM:SS">
+  <div class="sw" id="eSw"></div>
+  <div class="row"><button id="eCancel">Cancel</button><button class="primary" id="eSave">Save</button></div>
+</div></div>
+
+<div class="modal" id="mResume"><div class="box">
+  <h3>Resume where you left off?</h3>
+  <div id="rInfo" style="opacity:.8"></div>
+  <div class="row"><button id="rNo">No</button><button class="primary" id="rYes">Yes</button></div>
+</div></div>
+
+<input type="file" id="fileIn" accept="audio/*,.m4a,.m4b,.mp4,.aac" hidden>
+<input type="file" id="impIn" accept=".json,application/json" hidden>
+<audio id="audio" preload="metadata" playsinline></audio>
+
+<script>
+const $=s=>document.querySelector(s);
+const audio=$('audio');
+const COLORS=['#888888','#ef4444','#f59e0b','#eab308','#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899'];
+let db,cur=null,pending=null,tab='cur',openFile=null,editing=null,editColor=COLORS[0],dragging=false;
+
+// ---------- helpers ----------
+const fmt=s=>{s=Math.max(0,Math.floor(s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
+function parseT(str){
+  const p=String(str).trim().split(':').map(x=>x.trim());
+  if(!p.length||p.length>3||p.some(x=>!/^\d+$/.test(x)))return null;
+  return p.reduce((a,x)=>a*60+Number(x),0);
+}
+const fkey=f=>f.name+'|'+f.size;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fdate=ts=>new Date(ts).toLocaleString([], {month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+
+// ---------- IndexedDB ----------
+function openDB(){return new Promise((res,rej)=>{
+  const r=indexedDB.open('storyplayer',1);
+  r.onupgradeneeded=()=>{const d=r.result;
+    d.createObjectStore('bookmarks',{keyPath:'id',autoIncrement:true}).createIndex('fileKey','fileKey');
+    d.createObjectStore('kv');};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+function req(store,mode,fn){return new Promise((res,rej)=>{
+  const t=db.transaction(store,mode);const r=fn(t.objectStore(store));
+  t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error);});}
+const allBms=()=>req('bookmarks','readonly',s=>s.getAll());
+const putBm=b=>req('bookmarks','readwrite',s=>s.put(b));
+const delBm=id=>req('bookmarks','readwrite',s=>s.delete(id));
+const setKV=(k,v)=>req('kv','readwrite',s=>s.put(v,k));
+const getKV=k=>req('kv','readonly',s=>s.get(k));
+
+// ---------- state save ----------
+function saveState(){
+  if(!cur)return;
+  setKV('last',{key:cur.key,name:cur.name,size:cur.size,time:audio.currentTime,saved:Date.now()}).catch(()=>{});
+}
+setInterval(()=>{if(!audio.paused)saveState()},5000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveState()});
+addEventListener('pagehide',saveState);
+audio.addEventListener('pause',saveState);
+
+// ---------- file loading ----------
+function pickFile(){$('#fileIn').value='';$('#fileIn').click()}
+$('#openBtn').onclick=()=>{pending=null;pickFile()};
+$('#fileIn').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(audio.src)URL.revokeObjectURL(audio.src);
+  cur={key:fkey(f),name:f.name,size:f.size};
+  audio.src=URL.createObjectURL(f);
+  $('#fname').textContent=f.name;
+  let t=null;
+  if(pending){
+    if(pending.key===cur.key)t=pending.time;
+    else if(confirm('This looks like a different file than the bookmark was made on. Jump to the time anyway?'))t=pending.time;
+    pending=null;
+  }
+  audio.addEventListener('loadedmetadata',()=>{
+    if(t!=null)audio.currentTime=Math.min(t,audio.duration||t);
+    $('#seek').max=Math.floor(audio.duration||0);
+    updateUI();setMeta();renderList();saveState();
+    if(t!=null)audio.play().catch(()=>{});
+  },{once:true});
+  audio.load();
+};
+
+// ---------- playback UI ----------
+function updateUI(){
+  if(!dragging){$('#seek').value=Math.floor(audio.currentTime||0);$('#clock').textContent=fmt(audio.currentTime);}
+  $('#total').textContent='/ '+fmt(audio.duration);
+  $('#play').textContent=audio.paused?'▶':'⏸';
+}
+['timeupdate','durationchange','play','pause','seeked'].forEach(e=>audio.addEventListener(e,updateUI));
+$('#seek').addEventListener('input',e=>{dragging=true;$('#clock').textContent=fmt(e.target.value)});
+$('#seek').addEventListener('change',e=>{dragging=false;audio.currentTime=Number(e.target.value);updateUI()});
+$('#play').onclick=()=>{if(!audio.src)return pickFile();audio.paused?audio.play():audio.pause()};
+document.querySelectorAll('[data-skip]').forEach(b=>b.onclick=()=>{if(audio.src)audio.currentTime=Math.max(0,audio.currentTime+Number(b.dataset.skip))});
+function jumpTo(t){if(!audio.src)return;audio.currentTime=Math.min(t,audio.duration||t);}
+$('#go').onclick=()=>{
+  const t=parseT($('#jump').value);
+  if(t==null)return alert('Enter time like 33:25:43');
+  if(!audio.src)return alert('Load a file first');
+  jumpTo(t);$('#jump').blur();audio.play().catch(()=>{});
+};
+$('#jump').addEventListener('keydown',e=>{if(e.key==='Enter')$('#go').click()});
+
+// ---------- Media Session ----------
+function setMeta(){
+  if(!('mediaSession' in navigator)||!cur)return;
+  navigator.mediaSession.metadata=new MediaMetadata({title:cur.name.replace(/\.[^.]+$/,''),artist:'Story Player'});
+}
+if('mediaSession' in navigator){
+  const ms=navigator.mediaSession,h=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
+  h('play',()=>audio.play());h('pause',()=>audio.pause());
+  h('seekbackward',d=>audio.currentTime-=(d&&d.seekOffset)||15);
+  h('seekforward',d=>audio.currentTime+=(d&&d.seekOffset)||15);
+  h('previoustrack',()=>audio.currentTime-=60);h('nexttrack',()=>audio.currentTime+=60);
+  h('seekto',d=>{audio.currentTime=d.seekTime});
+}
+
+// ---------- sidebar ----------
+function side(open){$('#side').classList.toggle('open',open);$('#scrim').classList.toggle('show',open);if(open)renderList();}
+$('#menuBtn').onclick=()=>side(true);$('#closeSide').onclick=()=>side(false);$('#scrim').onclick=()=>side(false);
+$('#tabCur').onclick=()=>{tab='cur';renderList()};
+$('#tabAll').onclick=()=>{tab='all';renderList()};
+$('#back').onclick=()=>{openFile=null;renderList()};
+$('#plus').onclick=()=>{
+  const target=tab==='cur'?cur:openFile;
+  if(!target)return alert(tab==='cur'?'Load a file first':'Select a file first');
+  openEdit({fileKey:target.key,fileName:target.name,time:tab==='cur'&&audio.src?audio.currentTime:0,name:'',color:COLORS[0]});
+};
+
+async function renderList(){
+  const list=$('#list');
+  $('#tabCur').classList.toggle('on',tab==='cur');$('#tabAll').classList.toggle('on',tab==='all');
+  const bms=await allBms();
+  $('#back').style.display=(tab==='all'&&openFile)?'':'none';
+  list.innerHTML='';
+  if(tab==='cur'){
+    $('#lbl').textContent=cur?cur.name:'No file loaded';
+    if(!cur){list.innerHTML='<div class="empty">Load a file to see its bookmarks</div>';return}
+    showBms(bms.filter(b=>b.fileKey===cur.key));
+  }else if(!openFile){
+    $('#lbl').textContent='Files with bookmarks';
+    const g={};bms.forEach(b=>{(g[b.fileKey]=g[b.fileKey]||{key:b.fileKey,name:b.fileName,n:0}).n++});
+    const files=Object.values(g).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+    if(!files.length){list.innerHTML='<div class="empty">No bookmarks yet</div>';return}
+    files.forEach(f=>{
+      const d=document.createElement('div');d.className='item';
+      d.innerHTML='<div class="c" style="border-left-color:#2563eb"><div class="n">'+esc(f.name)+'</div><div class="d">'+f.n+' bookmark'+(f.n>1?'s':'')+'</div></div>';
+      d.onclick=()=>{openFile=f;renderList()};list.appendChild(d);
+    });
+  }else{
+    $('#lbl').textContent=openFile.name;
+    showBms(bms.filter(b=>b.fileKey===openFile.key));
+  }
+}
+
+function showBms(arr){
+  const list=$('#list');
+  arr.sort((a,b)=>a.time-b.time);
+  if(!arr.length){list.innerHTML='<div class="empty">No bookmarks</div>';return}
+  arr.forEach(b=>{
+    const d=document.createElement('div');d.className='item';
+    d.innerHTML='<div class="del">Delete</div><div class="c" style="border-left-color:'+b.color+'"><div class="t">'+fmt(b.time)+'</div>'+(b.name?'<div class="n">'+esc(b.name)+'</div>':'')+'<div class="d">'+fdate(b.created)+'</div></div>';
+    const c=d.querySelector('.c');let sx=0,sy=0,dx=0,mode=null,timer=null,isOpen=false,long=false;
+    c.addEventListener('touchstart',e=>{
+      const t=e.touches[0];sx=t.clientX;sy=t.clientY;dx=0;mode=null;long=false;
+      c.style.transition='none';
+      timer=setTimeout(()=>{if(!mode){long=true;navigator.vibrate&&navigator.vibrate(20);openEdit(b)}},500);
+    },{passive:true});
+    c.addEventListener('touchmove',e=>{
+      const t=e.touches[0],mx=t.clientX-sx,my=t.clientY-sy;
+      if(!mode&&(Math.abs(mx)>8||Math.abs(my)>8)){mode=Math.abs(mx)>Math.abs(my)?'h':'v';clearTimeout(timer)}
+      if(mode==='h'){dx=Math.max(-90,Math.min(0,mx+(isOpen?-90:0)));c.style.transform='translateX('+dx+'px)'}
+    },{passive:true});
+    c.addEventListener('touchend',()=>{
+      clearTimeout(timer);c.style.transition='';
+      if(mode==='h'){isOpen=dx<-45;c.style.transform=isOpen?'translateX(-90px)':'';return}
+      if(mode==='v'||long)return;
+      if(isOpen){isOpen=false;c.style.transform='';return}
+      tapBm(b);
+    });
+    c.addEventListener('contextmenu',e=>e.preventDefault());
+    d.querySelector('.del').onclick=async()=>{await delBm(b.id);renderList()};
+    list.appendChild(d);
+  });
+}
+
+function tapBm(b){
+  if(cur&&cur.key===b.fileKey&&audio.src){jumpTo(b.time);audio.play().catch(()=>{});side(false);}
+  else{pending={key:b.fileKey,time:b.time};side(false);pickFile();}
+}
+
+// ---------- add / edit ----------
+$('#addBm').onclick=async()=>{
+  if(!cur)return alert('Load a file first');
+  const b={fileKey:cur.key,fileName:cur.name,time:Math.floor(audio.currentTime),name:'',color:COLORS[0],created:Date.now()};
+  await putBm(b);
+  const btn=$('#addBm');btn.textContent='✓ Saved '+fmt(b.time);setTimeout(()=>btn.textContent='🔖 Add bookmark',1500);
+  navigator.vibrate&&navigator.vibrate(30);renderList();
+};
+function openEdit(b){
+  editing=b;editColor=b.color||COLORS[0];
+  $('#eTitle').textContent=b.id?'Edit bookmark':'New bookmark';
+  $('#eName').value=b.name||'';$('#eTime').value=fmt(b.time);
+  const sw=$('#eSw');sw.innerHTML='';
+  COLORS.forEach(c=>{const s=document.createElement('span');s.style.background=c;if(c===editColor)s.className='on';
+    s.onclick=()=>{editColor=c;[...sw.children].forEach(x=>x.className='');s.className='on'};sw.appendChild(s)});
+  $('#mEdit').classList.add('show');
+}
+$('#eCancel').onclick=()=>$('#mEdit').classList.remove('show');
+$('#eSave').onclick=async()=>{
+  const t=parseT($('#eTime').value);if(t==null)return alert('Enter time like 33:25:43');
+  const b=Object.assign({},editing,{name:$('#eName').value.trim(),time:t,color:editColor});
+  if(!b.created)b.created=Date.now();
+  await putBm(b);$('#mEdit').classList.remove('show');renderList();
+};
+
+// ---------- export / import ----------
+$('#exp').onclick=async()=>{
+  const data=JSON.stringify({version:1,bookmarks:await allBms()},null,1);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  a.download='story-bookmarks.json';document.body.appendChild(a);a.click();a.remove();
+};
+$('#imp').onclick=()=>{$('#impIn').value='';$('#impIn').click()};
+$('#impIn').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const j=JSON.parse(await f.text());const have=await allBms();let n=0;
+    for(const b of (j.bookmarks||[])){
+      if(have.some(x=>x.fileKey===b.fileKey&&x.time===b.time&&x.created===b.created))continue;
+      delete b.id;await putBm(b);n++;
+    }
+    alert('Imported '+n+' bookmarks');renderList();
+  }catch(err){alert('Invalid file')}
+};
+
+// ---------- icon + SW + resume ----------
+(function(){
+  const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');
+  x.fillStyle='#2563eb';x.fillRect(0,0,180,180);x.fillStyle='#fff';
+  x.beginPath();x.moveTo(60,45);x.lineTo(60,135);x.lineTo(140,90);x.fill();
+  $('#icon').href=c.toDataURL('image/png');
+})();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+
+(async()=>{
+  db=await openDB();
+  const last=await getKV('last');
+  if(last&&last.name){
+    $('#rInfo').textContent=last.name+' at '+fmt(last.time);
+    $('#mResume').classList.add('show');
+    $('#rNo').onclick=()=>$('#mResume').classList.remove('show');
+    $('#rYes').onclick=()=>{
+      $('#mResume').classList.remove('show');
+      pending={key:last.key,time:last.time};pickFile();
+    };
+  }
+  renderList();
+})();
+</script>
+</body>
+</html>

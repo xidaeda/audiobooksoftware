@@ -1,0 +1,9 @@
+{
+  "name": "Story Player",
+  "short_name": "Stories",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111827",
+  "theme_color": "#111827"
+}
