@@ -326,6 +326,17 @@ $('#impIn').onchange=async e=>{
   }catch(err){alert('Invalid file')}
 };
 
+// ---------- auto-format time inputs ----------
+function autoTime(el){
+  el.addEventListener('input',()=>{
+    const d=el.value.replace(/\D/g,'').slice(0,6);
+    const s=d.slice(-2),m=d.slice(-4,-2),h=d.slice(0,-4);
+    el.value=[h,m,s].filter(x=>x!=='').join(':');
+  });
+}
+autoTime($('#jump'));
+autoTime($('#eTime'));
+  
 // ---------- icon + SW + resume ----------
 (function(){
   const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');
