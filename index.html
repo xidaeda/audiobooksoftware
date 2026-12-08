@@ -151,7 +151,8 @@ $('#fileIn').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   if(audio.src)URL.revokeObjectURL(audio.src);
   cur={key:fkey(f),name:f.name,size:f.size};
-  audio.src=URL.createObjectURL(f);
+ const blob=new Blob([f],{type:'audio/mp4'});
+audio.src=URL.createObjectURL(blob);
   $('#fname').textContent=f.name;
   let t=null;
   if(pending){
@@ -188,6 +189,11 @@ $('#go').onclick=()=>{
 };
 $('#jump').addEventListener('keydown',e=>{if(e.key==='Enter')$('#go').click()});
 
+  audio.addEventListener('error',()=>{
+  const c=audio.error?audio.error.code:'?';
+  const m={1:'Aborted',2:'Network/read error (file may be in iCloud and not downloaded, or too large)',3:'Decode error (format not supported)',4:'File not supported'}[c]||'Unknown';
+  alert('Audio error '+c+': '+m);
+});
 // ---------- Media Session ----------
 function setMeta(){
   if(!('mediaSession' in navigator)||!cur)return;
