@@ -33,8 +33,7 @@ main{overflow-x:hidden}
 #play{min-height:76px;font-size:28px}
 #side{position:fixed;top:0;bottom:0;right:0;width:min(92vw,420px);background:#1f2937;transform:translateX(105%);transition:transform .25s;z-index:10;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-shadow:-8px 0 30px #0008}
 #side.open{transform:none}
-.tabs{display:flex;gap:6px;padding:10px}.tabs button{flex:1}.tabs button.on{background:#2563eb}
-.sidehead{display:flex;gap:8px;padding:0 10px 10px;align-items:center}.sidehead .lbl{flex:1;opacity:.7;font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sidehead{display:flex;gap:8px;padding:10px;align-items:center}.sidehead .lbl{flex:1;opacity:.7;font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sidehead button{min-width:56px}
 #list{flex:1;overflow:auto;padding:0 10px 10px;-webkit-overflow-scrolling:touch}
 .item{position:relative;margin-bottom:8px;border-radius:14px;overflow:hidden;background:#dc2626;touch-action:pan-y}
@@ -77,8 +76,7 @@ main{overflow-x:hidden}
 
 <div id="scrim"></div>
 <aside id="side">
-  <div class="tabs"><button id="tabCur" class="on">Current File</button><button id="tabAll">All Files</button></div>
-  <div class="sidehead"><button id="back" style="display:none">‹</button><div class="lbl" id="lbl"></div><button id="plus" class="primary">+</button><button id="closeSide">✕</button></div>
+  <div class="sidehead"><div class="lbl" id="lbl"></div><button id="plus" class="primary">+</button><button id="closeSide">✕</button></div>
   <div id="list"></div>
   <div class="foot"><button id="exp">⬆ Export</button><button id="imp">⬇ Import</button></div>
 </aside>
@@ -105,7 +103,7 @@ main{overflow-x:hidden}
 const $=s=>document.querySelector(s);
 const audio=$('audio');
 const COLORS=['#888888','#ef4444','#f59e0b','#eab308','#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899'];
-let db,cur=null,pending=null,tab='cur',openFile=null,editing=null,editColor=COLORS[0],dragging=false;
+let db,cur=null,pending=null,editing=null,editColor=COLORS[0],dragging=false;
 
 // ---------- helpers ----------
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
@@ -151,8 +149,8 @@ $('#fileIn').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   if(audio.src)URL.revokeObjectURL(audio.src);
   cur={key:fkey(f),name:f.name,size:f.size};
- const blob=new Blob([f],{type:'audio/mp4'});
-audio.src=URL.createObjectURL(blob);
+  const blob=new Blob([f],{type:'audio/mp4'});
+  audio.src=URL.createObjectURL(blob);
   $('#fname').textContent=f.name;
   let t=null;
   if(pending){
@@ -189,11 +187,12 @@ $('#go').onclick=()=>{
 };
 $('#jump').addEventListener('keydown',e=>{if(e.key==='Enter')$('#go').click()});
 
-  audio.addEventListener('error',()=>{
+audio.addEventListener('error',()=>{
   const c=audio.error?audio.error.code:'?';
   const m={1:'Aborted',2:'Network/read error (file may be in iCloud and not downloaded, or too large)',3:'Decode error (format not supported)',4:'File not supported'}[c]||'Unknown';
   alert('Audio error '+c+': '+m);
 });
+
 // ---------- Media Session ----------
 function setMeta(){
   if(!('mediaSession' in navigator)||!cur)return;
@@ -211,39 +210,18 @@ if('mediaSession' in navigator){
 // ---------- sidebar ----------
 function side(open){$('#side').classList.toggle('open',open);$('#scrim').classList.toggle('show',open);if(open)renderList();}
 $('#menuBtn').onclick=()=>side(true);$('#closeSide').onclick=()=>side(false);$('#scrim').onclick=()=>side(false);
-$('#tabCur').onclick=()=>{tab='cur';renderList()};
-$('#tabAll').onclick=()=>{tab='all';renderList()};
-$('#back').onclick=()=>{openFile=null;renderList()};
 $('#plus').onclick=()=>{
-  const target=tab==='cur'?cur:openFile;
-  if(!target)return alert(tab==='cur'?'Load a file first':'Select a file first');
-  openEdit({fileKey:target.key,fileName:target.name,time:tab==='cur'&&audio.src?audio.currentTime:0,name:'',color:COLORS[0]});
+  if(!cur)return alert('Load a file first');
+  openEdit({fileKey:cur.key,fileName:cur.name,time:audio.src?audio.currentTime:0,name:'',color:COLORS[0]});
 };
 
 async function renderList(){
   const list=$('#list');
-  $('#tabCur').classList.toggle('on',tab==='cur');$('#tabAll').classList.toggle('on',tab==='all');
   const bms=await allBms();
-  $('#back').style.display=(tab==='all'&&openFile)?'':'none';
   list.innerHTML='';
-  if(tab==='cur'){
-    $('#lbl').textContent=cur?cur.name:'No file loaded';
-    if(!cur){list.innerHTML='<div class="empty">Load a file to see its bookmarks</div>';return}
-    showBms(bms.filter(b=>b.fileKey===cur.key));
-  }else if(!openFile){
-    $('#lbl').textContent='Files with bookmarks';
-    const g={};bms.forEach(b=>{(g[b.fileKey]=g[b.fileKey]||{key:b.fileKey,name:b.fileName,n:0}).n++});
-    const files=Object.values(g).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
-    if(!files.length){list.innerHTML='<div class="empty">No bookmarks yet</div>';return}
-    files.forEach(f=>{
-      const d=document.createElement('div');d.className='item';
-      d.innerHTML='<div class="c" style="border-left-color:#2563eb"><div class="n">'+esc(f.name)+'</div><div class="d">'+f.n+' bookmark'+(f.n>1?'s':'')+'</div></div>';
-      d.onclick=()=>{openFile=f;renderList()};list.appendChild(d);
-    });
-  }else{
-    $('#lbl').textContent=openFile.name;
-    showBms(bms.filter(b=>b.fileKey===openFile.key));
-  }
+  $('#lbl').textContent=cur?cur.name:'No file loaded';
+  if(!cur){list.innerHTML='<div class="empty">Load a file to see its bookmarks</div>';return}
+  showBms(bms.filter(b=>b.fileKey===cur.key));
 }
 
 function showBms(arr){
@@ -277,10 +255,7 @@ function showBms(arr){
   });
 }
 
-function tapBm(b){
-  if(cur&&cur.key===b.fileKey&&audio.src){jumpTo(b.time);audio.play().catch(()=>{});side(false);}
-  else{pending={key:b.fileKey,time:b.time};side(false);pickFile();}
-}
+function tapBm(b){jumpTo(b.time);audio.play().catch(()=>{});side(false);}
 
 // ---------- add / edit ----------
 $('#addBm').onclick=async()=>{
@@ -336,7 +311,7 @@ function autoTime(el){
 }
 autoTime($('#jump'));
 autoTime($('#eTime'));
-  
+
 // ---------- icon + SW + resume ----------
 (function(){
   const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');
