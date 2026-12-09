@@ -70,13 +70,15 @@ main{overflow-x:hidden}
     <button data-skip="-60">−60s</button><button data-skip="-15">−15s</button>
     <button data-skip="15">+15s</button><button data-skip="60">+60s</button>
   </div>
+  <div id="chapNow" style="text-align:center;opacity:.7;min-height:1.2em"></div>
+<div class="row"><button id="prevCh">⏮ Chapter</button><button id="nextCh">Chapter ⏭</button></div>
   <button id="play" class="primary">▶</button>
   <button id="addBm">🔖 Add bookmark</button>
 </main>
 
 <div id="scrim"></div>
 <aside id="side">
-  <div class="sidehead"><div class="lbl" id="lbl"></div><button id="plus" class="primary">+</button><button id="closeSide">✕</button></div>
+  <div class="sidehead"><div class="lbl" id="lbl"></div><button id="tabBtn">📖</button><button id="plus" class="primary">+</button><button id="closeSide">✕</button></div>
   <div id="list"></div>
   <div class="foot"><button id="exp">⬆ Export</button><button id="imp">⬇ Import</button></div>
 </aside>
@@ -149,6 +151,8 @@ $('#fileIn').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   if(audio.src)URL.revokeObjectURL(audio.src);
   cur={key:fkey(f),name:f.name,size:f.size};
+  chapters=[];updateChap();
+readChapters(f).then(c=>{chapters=c;updateChap();if(view==='ch')renderList()}).catch(e=>console.warn('chapters',e));
   const blob=new Blob([f],{type:'audio/mp4'});
   audio.src=URL.createObjectURL(blob);
   $('#fname').textContent=f.name;
@@ -193,17 +197,113 @@ audio.addEventListener('error',()=>{
   alert('Audio error '+c+': '+m);
 });
 
+// ---------- chapters ----------
+let chapters=[],view='bm';
+const u32=(d,o)=>d.getUint32(o),u64=(d,o)=>d.getUint32(o)*4294967296+d.getUint32(o+4);
+function boxes(d,s,e){const out=[];while(s+8<=e){let sz=u32(d,s),hl=8;const t=String.fromCharCode(d.getUint8(s+4),d.getUint8(s+5),d.getUint8(s+6),d.getUint8(s+7));
+  if(sz===1){sz=u64(d,s+8);hl=16}else if(sz===0)sz=e-s;if(sz<hl)break;out.push({t,s:s+hl,e:Math.min(s+sz,e)});s+=sz}return out}
+const kid=(d,b,t)=>boxes(d,b.s,b.e).find(x=>x.t===t);
+const kids=(d,b,t)=>boxes(d,b.s,b.e).filter(x=>x.t===t);
+async function readChapters(f){
+  let pos=0,moov=null;
+  while(pos<f.size){
+    const h=new DataView(await f.slice(pos,pos+16).arrayBuffer());let sz=u32(h,0);
+    const t=String.fromCharCode(h.getUint8(4),h.getUint8(5),h.getUint8(6),h.getUint8(7));
+    if(sz===1)sz=u64(h,8);else if(sz===0)sz=f.size-pos;
+    if(sz<8)break;
+    if(t==='moov'){moov={pos,sz};break}
+    pos+=sz;
+  }
+  if(!moov)return [];
+  const buf=await f.slice(moov.pos,moov.pos+moov.sz).arrayBuffer(),d=new DataView(buf);
+  const root=boxes(d,0,buf.byteLength)[0];
+  // 1) Nero chpl
+  const udta=kid(d,root,'udta');
+  const chpl=udta&&kid(d,udta,'chpl');
+  if(chpl){
+    let o=chpl.s;const ver=d.getUint8(o);o+=4;o+=4;if(ver===1)o+=4;
+    const n=d.getUint8(o++),dec=new TextDecoder(),res=[];
+    for(let i=0;i<n&&o<chpl.e;i++){
+      const st=u64(d,o)/1e7;o+=8;const l=d.getUint8(o++);
+      res.push({start:st,title:dec.decode(new Uint8Array(buf,o,l))});o+=l;
+    }
+    if(res.length)return res;
+  }
+  // 2) QuickTime chapter text track
+  const traks=kids(d,root,'trak');
+  const tid=t=>{const k=kid(d,t,'tkhd');return d.getUint8(k.s)===1?u32(d,k.s+20):u32(d,k.s+12)};
+  let chapId=null;
+  for(const t of traks){const r=kid(d,t,'tref'),c=r&&kid(d,r,'chap');if(c){chapId=u32(d,c.s);break}}
+  if(chapId==null)return [];
+  const tr=traks.find(t=>tid(t)===chapId);if(!tr)return [];
+  const mdia=kid(d,tr,'mdia'),mdhd=kid(d,mdia,'mdhd');
+  const scale=d.getUint8(mdhd.s)===1?u32(d,mdhd.s+20):u32(d,mdhd.s+12);
+  const stbl=kid(d,kid(d,mdia,'minf'),'stbl');
+  const stts=kid(d,stbl,'stts'),stsz=kid(d,stbl,'stsz'),stsc=kid(d,stbl,'stsc');
+  const co=kid(d,stbl,'stco')||kid(d,stbl,'co64'),is64=co.t==='co64';
+  const nS=u32(d,stsz.s+8),fixed=u32(d,stsz.s+4);
+  const sizes=[];for(let i=0;i<nS;i++)sizes.push(fixed||u32(d,stsz.s+12+i*4));
+  const times=[];let tt=0;const ne=u32(d,stts.s+4);
+  for(let i=0;i<ne;i++){const c=u32(d,stts.s+8+i*8),dl=u32(d,stts.s+12+i*8);for(let j=0;j<c;j++){times.push(tt/scale);tt+=dl}}
+  const nc=u32(d,co.s+4),chunks=[];for(let i=0;i<nc;i++)chunks.push(is64?u64(d,co.s+8+i*8):u32(d,co.s+8+i*4));
+  const nsc=u32(d,stsc.s+4),sc=[];for(let i=0;i<nsc;i++)sc.push({first:u32(d,stsc.s+8+i*12),per:u32(d,stsc.s+12+i*12)});
+  const offs=[];let si=0;
+  for(let c=0;c<nc;c++){
+    let per=1;for(const e of sc)if(e.first<=c+1)per=e.per;
+    let o=chunks[c];for(let k=0;k<per&&si<nS;k++,si++){offs.push(o);o+=sizes[si]}
+  }
+  const res=[],dec=new TextDecoder();
+  for(let i=0;i<nS;i++){
+    const b=new DataView(await f.slice(offs[i],offs[i]+Math.min(sizes[i],512)).arrayBuffer());
+    const l=Math.min(b.getUint16(0),b.byteLength-2);
+    res.push({start:times[i],title:dec.decode(new Uint8Array(b.buffer,2,l))});
+  }
+  return res;
+}
+const curCh=()=>{let i=0;for(let k=0;k<chapters.length;k++){if(chapters[k].start<=audio.currentTime+.25)i=k;else break}return i};
+function chapNext(){if(!chapters.length)return;const i=curCh();if(i+1<chapters.length)audio.currentTime=chapters[i+1].start}
+function chapPrev(){if(!chapters.length)return;const i=curCh();
+  audio.currentTime=(audio.currentTime-chapters[i].start>3||i===0)?chapters[i].start:chapters[i-1].start}
+function updateChap(){
+  const el=$('#chapNow');if(!el)return;
+  el.textContent=chapters.length?(curCh()+1)+'/'+chapters.length+' · '+(chapters[curCh()].title||''):'';
+}
+$('#prevCh').onclick=chapPrev;$('#nextCh').onclick=chapNext;
+$('#tabBtn').onclick=()=>{view=view==='bm'?'ch':'bm';$('#tabBtn').textContent=view==='bm'?'📖':'🔖';renderList()};
+function showChapters(){
+  const list=$('#list');list.innerHTML='';
+  if(!chapters.length){list.innerHTML='<div class="empty">No chapters found in this file</div>';return}
+  const ci=curCh();
+  chapters.forEach((c,i)=>{
+    const d=document.createElement('div');d.className='item';
+    d.innerHTML='<div class="c" style="border-left-color:'+(i===ci?'#2563eb':'#888')+'"><div class="t">'+(i+1)+'. '+esc(c.title||'Chapter '+(i+1))+'</div><div class="d">'+fmt(c.start)+'</div></div>';
+    d.onclick=()=>{jumpTo(c.start);audio.play().catch(()=>{});side(false)};
+    list.appendChild(d);
+    if(i===ci)setTimeout(()=>d.scrollIntoView({block:'center'}),0);
+  });
+}
+audio.addEventListener('timeupdate',updateChap);
+  
 // ---------- Media Session ----------
+try{navigator.audioSession.type='playback'}catch(e){}
 function setMeta(){
   if(!('mediaSession' in navigator)||!cur)return;
   navigator.mediaSession.metadata=new MediaMetadata({title:cur.name.replace(/\.[^.]+$/,''),artist:'Story Player'});
 }
+function kick(){
+  const t=audio.currentTime;
+  setTimeout(()=>{if(!audio.paused){audio.muted=true;audio.muted=false;audio.currentTime=t}},200);
+}
 if('mediaSession' in navigator){
   const ms=navigator.mediaSession,h=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
-  h('play',()=>audio.play());h('pause',()=>audio.pause());
+  audio.addEventListener('play',()=>ms.playbackState='playing');
+  audio.addEventListener('pause',()=>ms.playbackState='paused');
+  h('play',async()=>{try{await audio.play()}catch(e){} ms.playbackState='playing'; kick();});
+  h('pause',()=>{audio.pause();ms.playbackState='paused'});
   h('seekbackward',d=>audio.currentTime-=(d&&d.seekOffset)||15);
   h('seekforward',d=>audio.currentTime+=(d&&d.seekOffset)||15);
-  h('previoustrack',()=>audio.currentTime-=60);h('nexttrack',()=>audio.currentTime+=60);
+  h('previoustrack',()=>chapters.length?chapPrev():audio.currentTime-=60);
+  h('nexttrack',()=>chapters.length?chapNext():audio.currentTime+=60);
   h('seekto',d=>{audio.currentTime=d.seekTime});
 }
 
@@ -220,6 +320,7 @@ async function renderList(){
   const bms=await allBms();
   list.innerHTML='';
   $('#lbl').textContent=cur?cur.name:'No file loaded';
+  if(view==='ch'){showChapters();return}
   if(!cur){list.innerHTML='<div class="empty">Load a file to see its bookmarks</div>';return}
   showBms(bms.filter(b=>b.fileKey===cur.key));
 }
